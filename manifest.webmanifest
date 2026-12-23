@@ -1,0 +1,17 @@
+{
+  "name": "Akashic Recorder",
+  "short_name": "Akashic",
+  "description": "글꼴, 루비, 그라데이션, 글자 테두리를 쓸 수 있는 메모·문서 편집기",
+  "lang": "ko",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#eff0f3",
+  "theme_color": "#fffffe",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

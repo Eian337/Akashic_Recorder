@@ -10,9 +10,9 @@
   - 일반문서: 위에서 아래로 흐르는 리치 텍스트. 지금 구현된 것.
   - 자유문서: 텍스트 박스를 3D 공간에 배치·회전하고 시점(구도)을 조정하는 문서. 아직 없음.
 
-## 지금 상태 (2026-12 시험판)
+## 지금 상태 (2026-12)
 
-Claude 아티팩트로 만든 시험판을 그대로 옮겨 온 상태다. 아직 PWA가 아니다.
+Claude 아티팩트로 만든 시험판을 옮겨 와 PWA로 바꾼 상태다. 배포 주소: https://eian337.github.io/Akashic_Recorder/ (GitHub Pages, main 브랜치). 홈 화면 설치와 오프라인 열기가 된다. 기기 간 동기화는 아직 없다.
 
 - 여러 문서 관리, 자동 저장(IndexedDB, 이 기기에만)
 - 굵게, 이탤릭, 밑줄, 취소선, 문단 종류, 정렬, 목록, 인용
@@ -30,6 +30,15 @@ Claude 아티팩트로 만든 시험판을 그대로 옮겨 온 상태다. 아�
 - `vendor.js` — 외부 라이브러리 묶음(TipTap 2, ProseMirror, marked, turndown, html-to-image, jsPDF). 직접 고치지 않는다.
 - `build/vendor-entry.js` — vendor.js의 입력. 라이브러리를 더하거나 빼면 여기를 고치고 `npm install` 후 `npm run build:vendor`.
 - `fonts/PretendardVariable.woff2` — 기본 글꼴(SIL OFL 1.1, `fonts/Pretendard-OFL.txt`).
+- `manifest.webmanifest`, `icons/` — 앱 설치 정보와 아이콘. 지금 아이콘은 팔레트 강조색에 'AR'을 넣은 **임시 아이콘**이다. Eian이 그림을 주면 교체한다(192, 512, maskable 512, apple-touch 180, favicon 32).
+- `sw.js` — 서비스 워커. HTML은 네트워크 우선(오프라인이면 저장본), 나머지는 저장본 우선.
+
+## 배포
+
+- main에 푸시하면 GitHub Pages가 1~2분 안에 반영한다.
+- **배포할 때마다 `sw.js`의 `VERSION`을 올린다.** 안 올리면 이미 설치한 기기들이 예전 파일을 계속 쓴다.
+- 새 파일(JS, 글꼴, 아이콘 등)을 만들면 `sw.js`의 `SHELL` 목록에 넣는다.
+- 새 버전이 설치되면 앱이 치던 내용을 먼저 저장하고 한 번 다시 불러온다(`controllerchange`).
 
 ## 확정된 결정
 
@@ -92,10 +101,7 @@ Claude 아티팩트로 만든 시험판을 그대로 옮겨 온 상태다. 아�
 
 ## 다음 단계
 
-1. **PWA로 전환**: manifest, service worker(오프라인), 아이콘. 아티팩트 전용 코드를 정리한다:
-   - `window.claude?.hot`(새 버전 때 입력 복원)은 제거해도 된다.
-   - `window.claude.use('downloads')`는 일반 다운로드(`<a download>`)로 바꾼다. iOS에서는 공유 시트(`navigator.share` + File)도 검토.
-   - 시험판 데이터는 새 주소로 자동으로 넘어가지 않는다. '전체 백업/가져오기'(JSON)를 넣을지 Eian에게 묻는다.
+1. ~~PWA로 전환~~ (완료, 2026-12-23). 아티팩트 전용 코드는 정리했다. 파일 저장은 아이폰·아이패드에서 공유 시트, 그 밖에서 일반 다운로드. 공유 시트는 누른 직후에만 열리므로, PNG·PDF처럼 만드는 데 시간이 걸려 막히면 알림의 '저장하기' 버튼으로 다시 연다. '전체 백업/가져오기'는 옮길 문서가 없어 지금은 넣지 않기로 했다(드라이브 동기화 전에 기기를 옮길 일이 생기면 다시 묻는다).
 2. **구글 드라이브 동기화** (확정: 문서와 글꼴 모두 개인 구글 드라이브)
    - 구글 클라우드 OAuth 클라이언트 ID, 승인된 JavaScript 원본에 `https://eian337.github.io`. Drive API 사용 설정.
    - 범위는 `drive.file`(앱이 만든 파일만). 앱 전용 숨김 공간(appDataFolder)은 쓰지 않는다. 나중에 AI가 드라이브 커넥터로 문서를 읽어야 하므로 **보이는 폴더**(예: `Akashic_Recorder`)에 둔다.
@@ -109,13 +115,14 @@ Claude 아티팩트로 만든 시험판을 그대로 옮겨 온 상태다. 아�
 
 ## 아직 확인 못 한 것
 
-- 아이패드 Safari: PNG·PDF 내보내기, 그라데이션 글자 + 테두리(투명 글자 처리 방식이 크롬과 다를 수 있음), 손가락으로 그라데이션 손잡이 끌기.
+- 아이패드 Safari: 홈 화면 설치 후 공유 시트로 파일 저장, PNG·PDF 내보내기, 그라데이션 글자 + 테두리(투명 글자 처리 방식이 크롬과 다를 수 있음), 손가락으로 그라데이션 손잡이 끌기.
 - 실제 한글 입력기로 루비 바로 뒤에 이어 쓰기(자동 테스트로는 IME 조합을 재현할 수 없음).
 - 휴대폰에서는 서식 버튼이 도구 막대 오른쪽으로 밀려 있다. 그림 받은 뒤 재배치 예정.
 
 ## 테스트
 
 - Playwright(Python) + `python3 -m http.server`. 테스트 파일은 저장소에 두지 않았다(필요하면 새로 작성).
+- PWA는 실제 배포처럼 `/Akashic_Recorder/` 하위 경로로 띄워 시험한다. 설치 조건은 CDP `Page.getInstallabilityErrors`로 본다(Playwright 창은 시크릿이라 `in-incognito` 하나는 늘 나온다). 오프라인은 `context.set_offline(True)` 후 새로고침, 업데이트는 `VERSION`을 바꾼 뒤 `registration.update()`.
 - 테스트 통과만으로 완료라고 하지 않는다. 조절 가능한 값(두께, 크기, 투명도 등)은 **최솟값·기본값·최댓값을 모두 확대 화면으로** 확인한다. 실제 내용 길이, 빈 줄, 다크 모드, 좁은 화면(390px), 내보내기 결과까지 본다. 부족하면 Eian에게 베타테스트를 부탁한다.
 - md 왕복(내보내기 → 열기 → 내보내기)이 같은지 확인한다.
 

@@ -3,8 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>메모장 시험판</title>
-<meta name="claude:search" content="리치 텍스트 메모장 편집기의 시험판. 문서를 여러 개 만들고 굵게, 이탤릭, 밑줄, 글자색, 루비 문자, 직접 올린 글꼴로 글을 꾸미며 txt와 md 파일을 열고 저장한다. 회색 바탕 위에 흰 종이가 놓인 워드프로세서 형태이고, PNG와 PDF로 내보낼 수 있다.">
+<title>Akashic Recorder</title>
+<meta name="description" content="글꼴, 루비, 글자색·형광펜 그라데이션, 글자 테두리를 쓸 수 있는 메모·문서 편집기">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="theme-color" content="#fffffe" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#191726" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Akashic">
 <!-- 팔레트: Happy Hues #9 (https://www.happyhues.co/palettes/9) — 배경 #eff0f3, 제목 #0d0d0d, 본문 #2a2a2a, 강조 #ff8e3c, 보조 #fffffe, 3차 #d9376e -->
 <style>
 @font-face{font-family:"Pretendard";src:url(fonts/PretendardVariable.woff2) format("woff2");font-weight:45 920;font-display:swap}
@@ -252,6 +260,7 @@ input[type=color]{width:44px;height:36px;padding:0;border:0;background:none}
 .acts .left{margin-right:auto}
 .toast{position:fixed;left:50%;bottom:24px;z-index:60;transform:translateX(-50%);max-width:calc(100vw - 32px);padding:12px 18px;border-radius:10px;background:var(--ink);color:var(--ink-inv);font-size:14px;box-shadow:0 6px 20px rgba(13,13,13,.25)}
 .toast[hidden]{display:none}
+.toast button{margin-left:12px;min-height:36px;padding:0 12px;border:0;border-radius:6px;background:var(--accent);color:var(--on-accent);font-weight:600}
 .drop{position:fixed;inset:0;z-index:70;display:grid;place-items:center;background:rgba(var(--bg-rgb),.9);font-size:20px;font-weight:600;color:var(--ink);pointer-events:none}
 .drop[hidden]{display:none}
 </style>

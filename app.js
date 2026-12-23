@@ -440,8 +440,6 @@ let fonts = []       // {id,family,file,dataUrl}
 let cur = null
 let saveTimer = null
 let loading = false
-let downloads, downloadsTried = false
-const hot = window.claude?.hot
 
 let editor
 editor = new Editor({
@@ -502,7 +500,6 @@ function openDoc(d) {
   setState('저장됨')
   closeDrawer()
   $('scrollArea').scrollTop = 0
-  snap()
 }
 
 function resetHistory() {
@@ -527,7 +524,6 @@ function dirty() {
   setState('저장 중')
   clearTimeout(saveTimer)
   saveTimer = setTimeout(flushSave, 500)
-  snap()
 }
 
 async function flushSave() {
@@ -543,9 +539,6 @@ async function flushSave() {
 
 function setState(t) { $('state').textContent = t }
 
-function snap() {
-  hot?.snapshot?.(() => cur ? { id: cur.id, title: $('title').value, json: editor.getJSON(), meta: cur.meta } : {})
-}
 
 function sortDocs() { docs.sort((a, b) => b.updated - a.updated) }
 
@@ -1152,12 +1145,18 @@ $('askYes').onclick = async () => { $('askModal').hidden = true; const f = askFn
 $('askModal').addEventListener('keydown', e => { if (e.key === 'Escape') $('askNo').click() })
 
 let toastT
-function toast(t) {
+function toast(t, action) {
   const el = $('toast')
   el.textContent = t
+  if (action) {
+    const b = document.createElement('button')
+    b.textContent = action.label
+    b.onclick = () => { el.hidden = true; action.run() }
+    el.appendChild(b)
+  }
   el.hidden = false
   clearTimeout(toastT)
-  toastT = setTimeout(() => el.hidden = true, 3200)
+  toastT = setTimeout(() => el.hidden = true, action ? 10000 : 3200)
 }
 
 /* ---------- 사이드바(좁은 화면) ---------- */
@@ -1277,32 +1276,24 @@ $('exportPop').addEventListener('click', async e => {
   }
 })
 
-async function getDownloads() {
-  if (downloadsTried) return downloads
-  downloadsTried = true
-  try { downloads = window.claude?.use ? await window.claude.use('downloads') : undefined } catch { downloads = null }
-  return downloads
-}
-
+// 파일 저장: 아이폰·아이패드에서는 공유 시트('파일에 저장' 등)를, 그 밖에서는 일반 다운로드를 쓴다.
+// 공유 시트는 누른 직후에만 열 수 있어서, 만드는 데 시간이 걸려 막히면 알림의 버튼으로 다시 열게 한다.
+const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+const MIME_OF = { md: 'text/markdown', txt: 'text/plain', png: 'image/png', pdf: 'application/pdf', json: 'application/json' }
 async function saveFile(name, data) {
-  const dl = await getDownloads()
-  if (dl) {
-    try {
-      const r = await dl.save({ filename: name, data })
-      toast(r?.status === 'delivered' ? '파일을 보냈습니다.' : `“${name}” 파일을 저장했습니다.`)
-    } catch (e) {
-      const code = e?.code
-      if (code === 'declined') toast('저장을 취소했습니다.')
-      else if (code === 'rate_limited') toast('저장 창이 이미 열려 있습니다. 잠시 뒤 다시 눌러 주세요.')
-      else if (code === 'host_unavailable') toast('이 앱에서는 파일을 저장할 수 없습니다. 브라우저나 컴퓨터에서 열어 주세요.')
-      else if (code === 'too_large') toast('파일이 너무 큽니다.')
-      else toast('이 화면에서는 파일을 저장할 수 없습니다.')
+  const ext = name.split('.').pop()
+  const blob = data instanceof Blob ? data : new Blob([data], { type: MIME_OF[ext] || 'application/octet-stream' })
+  if (isIOS && navigator.canShare) {
+    const file = new File([blob], name, { type: blob.type || MIME_OF[ext] })
+    if (navigator.canShare({ files: [file] })) {
+      const share = async () => {
+        try { await navigator.share({ files: [file] }); return true }
+        catch (e) { if (e?.name === 'AbortError') { toast('저장을 취소했습니다.'); return true } return false }
+      }
+      if (await share()) return
+      return toast(`“${name}” 파일이 준비됐습니다.`, { label: '저장하기', run: share })
     }
-    return
   }
-  if (window.claude) return toast('이 화면에서는 파일을 저장할 수 없습니다.')
-  // claude.ai 밖에서 열었을 때
-  const blob = data instanceof Blob ? data : new Blob([data])
   const a = document.createElement('a')
   a.href = URL.createObjectURL(blob)
   a.download = name
@@ -1310,6 +1301,7 @@ async function saveFile(name, data) {
   a.click()
   a.remove()
   setTimeout(() => URL.revokeObjectURL(a.href), 4000)
+  toast(`“${name}” 파일을 저장했습니다.`)
 }
 
 // 내보내기용 종이: A4 폭(794px)에 문서 서식을 그대로 입힌다
@@ -1412,7 +1404,7 @@ async function exportPdf() {
 }
 
 /* ---------- 시작 ---------- */
-async function start(data = {}) {
+async function start() {
   idb = await openDB()
   if (!idb) setTimeout(() => toast('이 브라우저에서는 문서를 저장할 수 없어 창을 닫으면 사라집니다.'), 600)
   ;[docs, fonts] = await Promise.all([getAll('docs'), getAll('fonts')])
@@ -1420,22 +1412,30 @@ async function start(data = {}) {
   applyMode()
   renderFonts()
   renderSwatches()
-  // 새 버전으로 다시 불러온 경우, 마지막으로 치던 내용을 되살린다
-  if (data?.id) {
-    const d = docs.find(v => v.id === data.id)
-    if (d && data.json) { d.json = data.json; d.title = data.title ?? d.title; d.meta = data.meta || d.meta; d.updated = Date.now(); put('docs', d) }
-  }
   sortDocs()
   if (!docs.length) {
     const d = newDocObj('첫 메모', sampleDoc())
     docs.push(d)
     await put('docs', d)
   }
-  openDoc(data?.id && docs.find(v => v.id === data.id) || docs[0])
+  openDoc(docs[0])
 }
 
 addEventListener('pagehide', () => { if (saveTimer) flushSave() })
 document.addEventListener('visibilitychange', () => { if (document.hidden && saveTimer) flushSave() })
 
-if (hot?.ready) hot.ready(start)
-else start(hot?.data ?? {})
+start()
+
+/* ---------- 앱 설치·오프라인 (서비스 워커) ---------- */
+// 새 버전이 설치되면 치던 내용을 먼저 저장하고 한 번만 다시 불러온다.
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  const hadController = !!navigator.serviceWorker.controller
+  let reloading = false
+  navigator.serviceWorker.addEventListener('controllerchange', async () => {
+    if (!hadController || reloading) return
+    reloading = true
+    if (saveTimer) await flushSave()
+    location.reload()
+  })
+  navigator.serviceWorker.register('./sw.js').catch(err => console.warn('서비스 워커 등록 실패', err))
+}
