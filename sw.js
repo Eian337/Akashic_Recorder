@@ -1,12 +1,13 @@
 // Akashic_Recorder 서비스 워커: 앱 파일을 기기에 저장해 오프라인에서도 열리게 한다.
 // 배포할 때마다 VERSION을 올린다. 올려야 기기들이 새 파일을 받는다.
 // 새 JS·CSS·글꼴·아이콘 파일을 만들면 SHELL에도 넣는다.
-const VERSION = 'v1'
+const VERSION = 'v2'
 const CACHE = `akashic-${VERSION}`
 const SHELL = [
   './',
   './index.html',
   './app.js',
+  './drive.js',
   './vendor.js',
   './manifest.webmanifest',
   './fonts/PretendardVariable.woff2',

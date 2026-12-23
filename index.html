@@ -27,6 +27,7 @@ body{margin:0;background:var(--bg);color:var(--text);font:15px/1.6 var(--ui);wor
 button,select,input{font:inherit;color:inherit}
 button{cursor:pointer}
 :focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+[hidden]{display:none!important}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 <script>try{const m=localStorage.getItem('memo-mode');const t=document.documentElement.dataset.theme;document.documentElement.dataset.mode=(m==='light'||m==='dark')?m:(t==='dark'||t==='light'?t:(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'))}catch{}</script>
@@ -80,7 +81,16 @@ button{cursor:pointer}
    <h2>글꼴</h2>
    <div id="fontList"></div>
    <button class="btn wide" id="addFont">글꼴 파일 올리기</button>
-   <p class="note">ttf, otf, woff, woff2를 올릴 수 있습니다. 지금은 이 기기의 브라우저에만 저장됩니다.</p>
+   <p class="note">ttf, otf, woff, woff2를 올릴 수 있습니다. 드라이브를 연결하면 드라이브의 fonts 폴더에도 저장되어 다른 기기에서 받아집니다.</p>
+  </section>
+  <section>
+   <h2>드라이브</h2>
+   <p class="note" id="driveState" style="margin:0 10px 8px"></p>
+   <div class="stackbtn">
+    <button class="btn wide main" id="driveConnect">구글 드라이브 연결</button>
+    <button class="btn wide" id="driveSync" hidden>지금 맞추기</button>
+    <button class="btn wide" id="driveOff" hidden>연결 끊기</button>
+   </div>
   </section>
   <section>
    <h2 id="modeLabel">화면</h2>
@@ -197,7 +207,7 @@ button{cursor:pointer}
       <select class="sel" id="docFont"></select>
       <select class="sel" id="docSize" aria-label="문서 기본 크기"></select>
      </div>
-     <span class="state" id="state">불러오는 중</span>
+     <span class="state" id="state">불러오는 중</span><span class="state" id="driveBadge"></span>
     </div>
     <div class="paper"><div class="doc" id="editor"></div></div>
    </div>
@@ -258,6 +268,12 @@ input[type=color]{width:44px;height:36px;padding:0;border:0;background:none}
 .preview rt{font-size:.5em}
 .acts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:20px}
 .acts .left{margin-right:auto}
+.stackbtn{display:flex;flex-direction:column;gap:6px}
+.card.cf{width:min(720px,100%)}
+.cf-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+.cf-grid h4{margin:0;font-size:14px;color:var(--ink)}
+.cf-grid small{display:block;margin:2px 0 6px;font-size:12px;color:var(--muted)}
+.cf-text{max-height:240px;overflow:auto;padding:10px 12px;border-radius:8px;background:var(--hover);font-size:14px;line-height:1.7;white-space:pre-wrap;word-break:keep-all;overflow-wrap:anywhere}
 .toast{position:fixed;left:50%;bottom:24px;z-index:60;transform:translateX(-50%);max-width:calc(100vw - 32px);padding:12px 18px;border-radius:10px;background:var(--ink);color:var(--ink-inv);font-size:14px;box-shadow:0 6px 20px rgba(13,13,13,.25)}
 .toast[hidden]{display:none}
 .toast button{margin-left:12px;min-height:36px;padding:0 12px;border:0;border-radius:6px;background:var(--accent);color:var(--on-accent);font-weight:600}
@@ -358,6 +374,21 @@ input[type=color]{width:44px;height:36px;padding:0;border:0;background:none}
   <h3 id="askTitle"></h3>
   <p id="askText"></p>
   <div class="acts"><button class="btn" id="askNo">취소</button><button class="btn main" id="askYes">지우기</button></div>
+ </div>
+</div>
+<div class="modal" id="conflictModal" hidden role="dialog" aria-modal="true" aria-labelledby="cfTitle">
+ <div class="card cf">
+  <h3 id="cfTitle"></h3>
+  <p class="note" style="margin:0 0 12px">이 기기와 드라이브에서 각각 고친 내용이 있습니다. 남길 쪽을 골라 주세요.</p>
+  <div class="cf-grid">
+   <section><h4>이 기기</h4><small id="cfLocalTime"></small><div class="cf-text" id="cfLocalText"></div></section>
+   <section><h4>드라이브</h4><small id="cfRemoteTime"></small><div class="cf-text" id="cfRemoteText"></div></section>
+  </div>
+  <div class="acts">
+   <button class="btn left" id="cfKeepBoth">둘 다 남기기</button>
+   <button class="btn" id="cfKeepRemote">드라이브 것으로</button>
+   <button class="btn main" id="cfKeepLocal">이 기기 것으로</button>
+  </div>
  </div>
 </div>
 <div class="toast" id="toast" hidden role="status"></div>

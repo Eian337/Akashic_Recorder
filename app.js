@@ -4,6 +4,7 @@ import {
   Editor, Extension, Node, TextSelection, Highlight, Plugin, PluginKey, Decoration, DecorationSet, StarterKit, Underline, TextStyle, Color, FontFamily,
   TextAlign, Placeholder, marked, TurndownService, toCanvas, jsPDF
 } from './vendor.js'
+import { Drive } from './drive.js'
 
 const $ = id => document.getElementById(id)
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
@@ -441,16 +442,17 @@ let cur = null
 let saveTimer = null
 let loading = false
 
+const EXTENSIONS = () => [
+  StarterKit,
+  Underline, BgColor, TextStyle, TextColor, TextGradient, TextStroke, FontFamily, FontSize, SizeKeys,
+  TextAlign.configure({ types: ['heading', 'paragraph'] }),
+  Placeholder.configure({ placeholder: '여기에 쓰기 시작' }),
+  Ruby, LineKeys, ColorFix
+]
 let editor
 editor = new Editor({
   element: $('editor'),
-  extensions: [
-    StarterKit,
-    Underline, BgColor, TextStyle, TextColor, TextGradient, TextStroke, FontFamily, FontSize, SizeKeys,
-    TextAlign.configure({ types: ['heading', 'paragraph'] }),
-    Placeholder.configure({ placeholder: '여기에 쓰기 시작' }),
-    Ruby, LineKeys, ColorFix
-  ],
+  extensions: EXTENSIONS(),
   content: '',
   onUpdate: () => { if (!loading) dirty() },
   onTransaction: () => syncBar()
@@ -532,9 +534,11 @@ async function flushSave() {
   cur.json = editor.getJSON()
   cur.title = $('title').value.trim()
   cur.updated = Date.now()
+  delete cur.sample
   const ok = await put('docs', cur)
   setState(ok ? '저장됨' : '이 브라우저에 저장할 수 없어 창을 닫으면 사라집니다')
   renderDocs()
+  scheduleSync()
 }
 
 function setState(t) { $('state').textContent = t }
@@ -569,11 +573,13 @@ $('docList').addEventListener('click', e => {
   const x = e.target.closest('[data-del]')
   if (x) {
     const d = docs.find(v => v.id === x.dataset.del)
-    if (d) ask(`“${docName(d)}”을 지울까요?`, '이 브라우저에서 완전히 지워지고 되돌릴 수 없습니다.', async () => {
+    if (d) ask(`“${docName(d)}”을 지울까요?`, d.sync?.fileId ? '이 기기에서 지워지고, 드라이브에서는 휴지통으로 옮겨집니다.' : '이 기기에서 완전히 지워지고 되돌릴 수 없습니다.', async () => {
+      if (d.sync?.fileId) addTomb({ kind: 'doc', id: d.id, fileId: d.sync.fileId })
       await remove('docs', d.id)
       docs = docs.filter(v => v !== d)
       if (cur === d) { cur = null; docs.length ? openDoc(docs[0]) : createDoc() }
       else renderDocs()
+      scheduleSync(500)
     })
     return
   }
@@ -616,9 +622,11 @@ $('fontList').addEventListener('click', e => {
   if (!x) return
   const f = fonts.find(v => v.id === x.dataset.delfont)
   if (f) ask(`“${f.family}” 글꼴을 지울까요?`, '이 글꼴을 쓴 글자는 기본 글꼴로 보이게 됩니다.', async () => {
+    if (f.sync?.fileId) addTomb({ kind: 'font', id: f.id, fileId: f.sync.fileId })
     await remove('fonts', f.id)
     fonts = fonts.filter(v => v !== f)
     renderFonts()
+    scheduleSync(500)
   })
 })
 
@@ -648,6 +656,7 @@ async function addFontFile(file) {
   renderFonts()
   await document.fonts.load(`16px ${fontCss(family)}`).catch(() => {})
   toast(`“${family}” 글꼴을 추가했습니다.`)
+  scheduleSync(500)
 }
 
 function toB64(buf) {
@@ -1179,19 +1188,19 @@ async function openTextFile(file) {
   if (['ttf', 'otf', 'woff', 'woff2'].includes(ext)) return addFontFile(file)
   if (!['md', 'markdown', 'txt'].includes(ext)) return toast('txt나 md 파일을 열 수 있습니다.')
   const text = await file.text()
-  const title = name.replace(/\.[^.]+$/, '')
-  let json
+  let title = name.replace(/\.[^.]+$/, '')
+  let json, meta = null
   if (ext === 'txt') {
     json = txtToDoc(text)
   } else {
-    const html = marked.parse(text, { gfm: true, breaks: false })
-    // 문서 상태를 만들기 위해 편집기 스키마로 한 번 읽는다
-    loading = true
-    editor.commands.setContent(html, false)
-    json = editor.getJSON()
-    loading = false
+    // 이 앱이 드라이브에 저장한 md면 맨 위 머리말에서 제목·글꼴·종이를 읽는다
+    const parsed = parseFrontMatter(text)
+    if (parsed.meta.title) title = parsed.meta.title
+    meta = metaFromFront(parsed.meta)
+    json = mdToJson(parsed.body)
   }
-  await createDoc(title, json)
+  const d = await createDoc(title, json)
+  if (meta) { d.meta = meta; applyDocMeta(); applyPaper(); await put('docs', d) }
   toast(`“${name}”을 새 문서로 열었습니다.`)
 }
 
@@ -1250,7 +1259,42 @@ td.addRule('alignedBlock', {
   replacement: (c, n) => '\n\n' + n.outerHTML + '\n\n'
 })
 
-function toMarkdown() { return td.turndown(editor.getHTML()).replace(/\n{3,}/g, '\n\n') + '\n' }
+const htmlToMd = html => td.turndown(html).replace(/\n{3,}/g, '\n\n') + '\n'
+function toMarkdown() { return htmlToMd(editor.getHTML()) }
+
+/* ---------- md 변환 (화면에 열지 않은 문서용) ----------
+   화면 편집기와 같은 확장을 가진 보이지 않는 편집기로 JSON ↔ md를 바꾼다. */
+let conv = null
+const convEditor = () => conv || (conv = new Editor({ extensions: EXTENSIONS(), content: '' }))
+function jsonToMd(json) { const c = convEditor(); c.commands.setContent(json, false); return htmlToMd(c.getHTML()) }
+function jsonToText(json) { const c = convEditor(); c.commands.setContent(json, false); return c.getText({ blockSeparator: '\n' }) }
+function mdToJson(md) { const c = convEditor(); c.commands.setContent(marked.parse(md, { gfm: true, breaks: false }), false); return c.getJSON() }
+
+// 머리말: 파일 맨 위 '---' 사이의 '이름: 값' 줄. 값은 JSON으로 적어 따옴표·특수문자가 깨지지 않게 한다.
+const FRONT_KEYS = ['arId', 'title', 'font', 'size', 'paper', 'updated']
+function buildFrontMatter(meta) {
+  return '---\n' + FRONT_KEYS.filter(k => meta[k] !== undefined).map(k => `${k}: ${JSON.stringify(meta[k])}`).join('\n') + '\n---\n\n'
+}
+function parseFrontMatter(text) {
+  const t = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')
+  const m = t.match(/^---\n([\s\S]*?)\n---\n?/)
+  if (!m) return { meta: {}, body: t }
+  const meta = {}
+  for (const line of m[1].split('\n')) {
+    const i = line.indexOf(':')
+    if (i < 1) continue
+    const k = line.slice(0, i).trim(), v = line.slice(i + 1).trim()
+    try { meta[k] = JSON.parse(v) } catch { meta[k] = v }
+  }
+  return { meta, body: t.slice(m[0].length).replace(/^\n/, '') }
+}
+function metaFromFront(fm) {
+  return {
+    font: typeof fm.font === 'string' && fm.font ? fm.font : DEFAULT_FONT,
+    size: Number(fm.size) >= 6 && Number(fm.size) <= 200 ? Number(fm.size) : 17,
+    paper: fm.paper && typeof fm.paper === 'object' ? fm.paper : { type: 'theme' }
+  }
+}
 function toText() { return editor.getText({ blockSeparator: '\n' }) + '\n' }
 
 function fileBase() {
@@ -1403,6 +1447,223 @@ async function exportPdf() {
   await saveFile(fileBase() + '.pdf', pdf.output('arraybuffer'))
 }
 
+/* ---------- 구글 드라이브 동기화 ----------
+   문서는 'Akashic_Recorder' 폴더에 .md(맨 위 머리말에 제목·글꼴·종이)로, 글꼴은 그 안 'fonts' 폴더에 둔다.
+   각 문서에 sync = { fileId, version, hash }를 둔다. hash는 마지막으로 맞췄을 때의 파일 내용, version은 그때 드라이브의 판 번호.
+   이 기기에서만 바뀌었으면 올리고, 드라이브에서만 바뀌었으면 받고, 둘 다 바뀌었으면 어느 쪽을 남길지 묻는다. */
+const drive = new Drive()
+const TOMB_KEY = 'akashic.tombstones.v1'
+let tombs = []
+try { tombs = JSON.parse(localStorage.getItem(TOMB_KEY) || '[]') || [] } catch { tombs = [] }
+const saveTombs = () => { try { localStorage.setItem(TOMB_KEY, JSON.stringify(tombs)) } catch {} }
+function addTomb(t) { tombs.push(t); saveTombs() }
+
+function fnv(str) {
+  let h = 0x811c9dc5
+  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193) }
+  return (h >>> 0).toString(36)
+}
+const driveName = s => (s || '제목 없음').replace(/[\\/:*?"<>|\n\r]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || '제목 없음'
+// 드라이브에 올릴 파일 내용. 비교용 hash에서는 수정 시각을 뺀다(내용이 같으면 같은 hash).
+function docFile(d) {
+  const body = jsonToMd(d.json)
+  const base = { arId: d.id, title: d.title || '', font: d.meta?.font || DEFAULT_FONT, size: d.meta?.size || 17, paper: d.meta?.paper || { type: 'theme' } }
+  return { text: buildFrontMatter({ ...base, updated: new Date(d.updated || Date.now()).toISOString() }) + body, hash: fnv(buildFrontMatter(base) + body) }
+}
+function docFromText(text, fallback = {}) {
+  const { meta, body } = parseFrontMatter(text)
+  return {
+    id: typeof meta.arId === 'string' && meta.arId ? meta.arId : (fallback.id || uid()),
+    title: typeof meta.title === 'string' ? meta.title : (fallback.title || ''),
+    json: mdToJson(body),
+    meta: metaFromFront(meta),
+    updated: Date.parse(meta.updated) || Date.now()
+  }
+}
+
+let syncing = false, syncAgain = false, syncTimer = null, lastSync = 0, syncError = ''
+function scheduleSync(ms = 4000) {
+  if (!drive.hasToken) return renderDrive()
+  clearTimeout(syncTimer)
+  syncTimer = setTimeout(() => runSync(), ms)
+}
+
+async function runSync({ manual = false } = {}) {
+  if (!drive.hasToken) { renderDrive(); if (manual) toast('드라이브 연결이 만료됐습니다. 다시 연결해 주세요.'); return }
+  if (!navigator.onLine) { syncError = '인터넷 연결 없음'; renderDrive(); return }
+  if (syncing) { syncAgain = true; return }
+  syncing = true; syncError = ''
+  renderDrive()
+  try {
+    if (saveTimer) await flushSave()
+    const { root, fonts: fontDir } = await drive.ensureFolders()
+    // 1) 이 기기에서 지운 것을 드라이브 휴지통으로
+    for (const t of [...tombs]) { await drive.trash(t.fileId); tombs = tombs.filter(x => x !== t); saveTombs() }
+    // 2) 문서
+    const remote = await drive.listKind(root, 'doc')
+    const byId = new Map(remote.map(f => [f.appProperties?.arId, f]))
+    const seen = new Set()
+    for (const d of [...docs]) {
+      if (d.sample && !d.sync) continue
+      const r = byId.get(d.id) || remote.find(f => f.id === d.sync?.fileId)
+      const local = docFile(d)
+      if (!r) {
+        if (d.sync?.fileId && local.hash === d.sync.hash) { await dropLocalDoc(d); continue } // 다른 기기에서 지움
+        await pushDoc(d, local, null, root)
+        continue
+      }
+      seen.add(r.id)
+      const localChanged = local.hash !== d.sync?.hash
+      const remoteChanged = r.version !== d.sync?.version || r.id !== d.sync?.fileId
+      if (!localChanged && !remoteChanged) {
+        if (r.name !== driveName(d.title) + '.md') await pushDoc(d, local, r.id, root)
+        continue
+      }
+      if (localChanged && !remoteChanged) { await pushDoc(d, local, r.id, root); continue }
+      const text = await drive.text(r.id)
+      const incoming = docFromText(text, { id: d.id, title: d.title })
+      const incomingHash = docFile({ ...incoming, id: d.id }).hash
+      if (!localChanged || incomingHash === local.hash) { await pullDoc(d, incoming, r); continue }
+      const choice = await askConflict(d, incoming, r)
+      if (choice === 'local') await pushDoc(d, local, r.id, root)
+      else if (choice === 'remote') await pullDoc(d, incoming, r)
+      else {
+        // 둘 다: 드라이브 판은 새 문서로 따로 두고, 이 기기 판을 원래 파일에 올린다
+        const copy = { ...incoming, id: uid(), title: (incoming.title || docName(d)) + ' (드라이브 판)', updated: Date.now() }
+        docs.push(copy); await put('docs', copy)
+        await pushDoc(d, docFile(d), r.id, root)
+        await pushDoc(copy, docFile(copy), null, root)
+      }
+    }
+    // 3) 드라이브에만 있는 문서 받기
+    for (const r of remote) {
+      if (seen.has(r.id) || docs.some(d => d.sync?.fileId === r.id)) continue
+      const incoming = docFromText(await drive.text(r.id), { id: r.appProperties?.arId })
+      if (docs.some(d => d.id === incoming.id)) incoming.id = uid()
+      docs.push(incoming)
+      await pullDoc(incoming, incoming, r)
+    }
+    // 4) 글꼴
+    await syncFonts(fontDir)
+    lastSync = Date.now()
+    renderDocs()
+  } catch (e) {
+    console.error(e)
+    syncError = e.status === 401 ? '' : (e.message || '드라이브와 맞추지 못했습니다')
+    if (manual || e.status !== 401) toast(e.status === 401 ? '드라이브 연결이 만료됐습니다. 다시 연결해 주세요.' : '드라이브와 맞추지 못했습니다. ' + (e.message || ''))
+  } finally {
+    syncing = false
+    renderDrive()
+    if (syncAgain) { syncAgain = false; scheduleSync(800) }
+  }
+}
+
+async function pushDoc(d, local, fileId, root) {
+  const r = await drive.upload({ fileId, name: driveName(d.title) + '.md', parent: root, mime: 'text/markdown', appProperties: { kind: 'doc', arId: d.id }, data: local.text })
+  d.sync = { fileId: r.id, version: r.version, hash: local.hash }
+  await put('docs', d)
+}
+async function pullDoc(d, incoming, r) {
+  // 화면에 열린 문서를 지금 치고 있으면 이번에는 건너뛰고 다음에 맞춘다
+  if (d === cur && saveTimer) { syncAgain = true; return }
+  d.title = incoming.title; d.json = incoming.json; d.meta = incoming.meta; d.updated = incoming.updated
+  d.sync = { fileId: r.id, version: r.version, hash: docFile(d).hash }
+  await put('docs', d)
+  if (d === cur) {
+    loading = true
+    editor.commands.setContent(d.json, false)
+    loading = false
+    resetHistory()
+    $('title').value = d.title || ''
+    applyDocMeta(); applyPaper(); syncBar()
+  }
+}
+async function dropLocalDoc(d) {
+  await remove('docs', d.id)
+  docs = docs.filter(v => v !== d)
+  if (cur === d) { cur = null; docs.length ? openDoc(docs[0]) : await createDoc() }
+}
+
+async function syncFonts(fontDir) {
+  const remote = await drive.listKind(fontDir, 'font')
+  const byId = new Map(remote.map(f => [f.appProperties?.arId, f]))
+  for (const f of [...fonts]) {
+    const r = byId.get(f.id)
+    if (r) { if (f.sync?.fileId !== r.id) { f.sync = { fileId: r.id }; await put('fonts', f) } continue }
+    if (f.sync?.fileId) { // 다른 기기에서 지움
+      await remove('fonts', f.id); fonts = fonts.filter(v => v !== f); continue
+    }
+    const blob = await (await fetch(f.dataUrl)).blob()
+    const ext = (f.file || '').split('.').pop().toLowerCase()
+    const res = await drive.upload({ name: f.file || `${f.family}.${ext || 'ttf'}`, parent: fontDir, mime: blob.type || MIME[ext] || 'application/octet-stream', appProperties: { kind: 'font', arId: f.id, family: f.family }, data: blob })
+    f.sync = { fileId: res.id }
+    await put('fonts', f)
+  }
+  for (const r of remote) {
+    if (fonts.some(f => f.id === r.appProperties?.arId)) continue
+    const blob = await drive.blob(r.id)
+    const ext = (r.name.split('.').pop() || '').toLowerCase()
+    const dataUrl = await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsDataURL(blob) })
+    const fixed = dataUrl.replace(/^data:[^;]*;/, `data:${MIME[ext] || 'font/ttf'};`)
+    const f = { id: r.appProperties.arId, family: r.appProperties.family || r.name.replace(/\.[^.]+$/, ''), file: r.name, dataUrl: fixed, sync: { fileId: r.id } }
+    fonts.push(f)
+    await put('fonts', f)
+  }
+  renderFonts()
+}
+
+// 두 곳에서 따로 고친 문서: 어느 쪽을 남길지 고른다 ('local' | 'remote' | 'both')
+function askConflict(d, incoming, r) {
+  return new Promise(resolve => {
+    const fmt = t => new Date(t).toLocaleString('ko-KR', { month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+    const preview = json => { const t = jsonToText(json).trim(); return t.length > 600 ? t.slice(0, 600) + '…' : (t || '(빈 문서)') }
+    $('cfTitle').textContent = `“${docName(d)}”이 두 곳에서 따로 고쳐졌습니다`
+    $('cfLocalTime').textContent = fmt(d.updated) + ' 수정'
+    $('cfRemoteTime').textContent = fmt(Date.parse(r.modifiedTime) || incoming.updated) + ' 수정'
+    $('cfLocalText').textContent = preview(d.json)
+    $('cfRemoteText').textContent = preview(incoming.json)
+    $('conflictModal').hidden = false
+    const done = v => { $('conflictModal').hidden = true; for (const id of ['cfKeepLocal', 'cfKeepRemote', 'cfKeepBoth']) $(id).onclick = null; resolve(v) }
+    $('cfKeepLocal').onclick = () => done('local')
+    $('cfKeepRemote').onclick = () => done('remote')
+    $('cfKeepBoth').onclick = () => done('both')
+    $('cfKeepBoth').focus()
+  })
+}
+
+function renderDrive() {
+  const on = drive.hasToken
+  $('driveConnect').hidden = on
+  $('driveConnect').textContent = drive.everConnected ? '드라이브 다시 연결' : '구글 드라이브 연결'
+  $('driveSync').hidden = !on
+  $('driveOff').hidden = !drive.everConnected
+  const t = lastSync ? new Date(lastSync).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' }) : ''
+  const msg = syncing ? '드라이브와 맞추는 중'
+    : !on ? (drive.everConnected ? '연결이 만료됐습니다. 다시 연결하면 이어서 맞춥니다.' : '연결하면 문서와 글꼴이 개인 구글 드라이브의 Akashic_Recorder 폴더에 저장됩니다.')
+    : syncError ? `맞추지 못함: ${syncError}`
+    : t ? `${t}에 드라이브와 맞춤` : '연결됨'
+  $('driveState').textContent = msg
+  $('driveBadge').textContent = syncing ? '· 드라이브 맞추는 중' : (on && lastSync && !syncError ? '· 드라이브 반영됨' : '')
+}
+$('driveConnect').onclick = async () => {
+  try {
+    await drive.authorize()
+    renderDrive()
+    await runSync({ manual: true })
+  } catch (e) {
+    if (e.code !== 'popup_closed') toast(e.message || '드라이브에 연결하지 못했습니다.')
+    renderDrive()
+  }
+}
+$('driveSync').onclick = () => runSync({ manual: true })
+$('driveOff').onclick = () => ask('드라이브 연결을 끊을까요?', '이 기기의 문서와 드라이브의 파일은 그대로 남습니다. 다시 연결하면 이어서 맞춥니다.', async () => {
+  drive.disconnect(); lastSync = 0; renderDrive()
+})
+addEventListener('online', () => scheduleSync(1000))
+document.addEventListener('visibilitychange', () => { if (!document.hidden) scheduleSync(1500) })
+// 구글 로그인 도구를 미리 불러 두어야 버튼을 누르는 순간 창이 바로 열린다
+if (!window.AKASHIC_DRIVE_FAKE_TOKEN) drive.loadGis().catch(() => {})
+
 /* ---------- 시작 ---------- */
 async function start() {
   idb = await openDB()
@@ -1415,10 +1676,13 @@ async function start() {
   sortDocs()
   if (!docs.length) {
     const d = newDocObj('첫 메모', sampleDoc())
+    d.sample = true  // 손대지 않은 예시 문서는 드라이브에 올리지 않는다
     docs.push(d)
     await put('docs', d)
   }
   openDoc(docs[0])
+  renderDrive()
+  if (drive.hasToken) runSync()
 }
 
 addEventListener('pagehide', () => { if (saveTimer) flushSave() })
