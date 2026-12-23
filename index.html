@@ -89,7 +89,8 @@ button{cursor:pointer}
    <div class="stackbtn">
     <button class="btn wide main" id="driveConnect">구글 드라이브 연결</button>
     <button class="btn wide" id="driveSync" hidden>지금 맞추기</button>
-    <button class="btn wide" id="driveOff" hidden>연결 끊기</button>
+    <button class="btn wide" id="driveCode" hidden>다른 기기 연결 코드 복사</button>
+    <button class="btn wide" id="driveOff" hidden>이 기기 연결 끊기</button>
    </div>
   </section>
   <section>
@@ -268,6 +269,11 @@ input[type=color]{width:44px;height:36px;padding:0;border:0;background:none}
 .preview rt{font-size:.5em}
 .acts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:20px}
 .acts .left{margin-right:auto}
+.steps{margin:0 0 8px;padding-left:1.3em;font-size:14px;line-height:1.7}
+.steps li{margin-bottom:4px}
+.steps a{color:var(--ink)}
+.codebox{width:100%;padding:8px 10px;border:0;border-radius:8px;background:var(--hover);font:12px/1.5 ui-monospace,Consolas,monospace;resize:vertical}
+.card .codebox+label,.card textarea+label{margin-top:12px}
 .stackbtn{display:flex;flex-direction:column;gap:6px}
 .card.cf{width:min(720px,100%)}
 .cf-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
@@ -374,6 +380,33 @@ input[type=color]{width:44px;height:36px;padding:0;border:0;background:none}
   <h3 id="askTitle"></h3>
   <p id="askText"></p>
   <div class="acts"><button class="btn" id="askNo">취소</button><button class="btn main" id="askYes">지우기</button></div>
+ </div>
+</div>
+<div class="modal" id="bridgeModal" hidden role="dialog" aria-modal="true" aria-labelledby="bmTitle">
+ <div class="card cf">
+  <h3 id="bmTitle">구글 드라이브 연결</h3>
+  <div class="tabs" role="tablist" aria-label="연결 방법" style="margin:0 0 12px">
+   <button role="tab" id="bmTabNew" aria-selected="true">처음 설정</button><button role="tab" id="bmTabCode" aria-selected="false">다른 기기 코드로 연결</button>
+  </div>
+  <div id="bmNewPane">
+   <p class="note" style="margin:0 0 8px">개인 구글 계정에 작은 스크립트를 하나 만들어 두면, 그 스크립트가 드라이브의 Akashic_Recorder 폴더에 대신 읽고 씁니다. 한 번만 하면 됩니다.</p>
+   <ol class="steps">
+    <li>'스크립트 코드 복사'를 누르고 <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">script.google.com</a>에서 새 프로젝트를 엽니다. 원래 있던 내용을 지우고 붙여 넣은 뒤 저장합니다.</li>
+    <li>위쪽 함수 목록에서 <b>setup</b>을 골라 실행하고 권한을 허용합니다. 'Google에서 확인하지 않은 앱' 경고가 나오면 고급 → 이동을 누릅니다(직접 만든 스크립트라 나오는 경고입니다).</li>
+    <li>배포 → 새 배포 → 유형 '웹 앱', 실행 '나', 액세스 권한 '모든 사용자'로 배포합니다. 나온 웹 앱 URL을 아래 칸에 붙여 넣습니다.</li>
+   </ol>
+   <div class="row" style="padding:4px 0"><button class="btn" id="bmCopyScript">스크립트 코드 복사</button></div>
+   <textarea id="bmScript" class="codebox" readonly rows="5" aria-label="스크립트 코드"></textarea>
+   <label for="bmUrl">웹 앱 URL</label>
+   <input type="text" id="bmUrl" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off" inputmode="url">
+  </div>
+  <div id="bmCodePane" hidden>
+   <p class="note" style="margin:0 0 8px">이미 연결한 기기에서 '다른 기기 연결 코드 복사'를 눌러 받은 코드를 붙여 넣습니다.</p>
+   <label for="bmCodeIn">연결 코드</label>
+   <textarea id="bmCodeIn" class="codebox" rows="3" autocomplete="off"></textarea>
+  </div>
+  <p class="note" id="bmMsg" role="status" style="margin:10px 0 0"></p>
+  <div class="acts"><button class="btn" id="bmCancel">닫기</button><button class="btn main" id="bmConnect">연결 확인</button></div>
  </div>
 </div>
 <div class="modal" id="conflictModal" hidden role="dialog" aria-modal="true" aria-labelledby="cfTitle">

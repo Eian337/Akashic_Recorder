@@ -4,7 +4,7 @@ import {
   Editor, Extension, Node, TextSelection, Highlight, Plugin, PluginKey, Decoration, DecorationSet, StarterKit, Underline, TextStyle, Color, FontFamily,
   TextAlign, Placeholder, marked, TurndownService, toCanvas, jsPDF
 } from './vendor.js'
-import { Drive } from './drive.js'
+import { Drive, scriptCode, pendingSecret, validBridgeUrl, decodeLinkCode } from './drive.js'
 
 const $ = id => document.getElementById(id)
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
@@ -1142,9 +1142,12 @@ $('bar').addEventListener('scroll', closePops)
 
 /* ---------- 확인 창, 알림 ---------- */
 let askFn = null
-function ask(title, text, fn) {
+function ask(title, text, fn, yes = '지우기') {
   $('askTitle').textContent = title
   $('askText').textContent = text
+  $('askYes').hidden = !fn
+  $('askYes').textContent = yes
+  $('askNo').textContent = fn ? '취소' : '닫기'
   askFn = fn
   $('askModal').hidden = false
   $('askNo').focus()
@@ -1483,24 +1486,25 @@ function docFromText(text, fallback = {}) {
 
 let syncing = false, syncAgain = false, syncTimer = null, lastSync = 0, syncError = ''
 function scheduleSync(ms = 4000) {
-  if (!drive.hasToken) return renderDrive()
+  if (!drive.connected) return renderDrive()
   clearTimeout(syncTimer)
   syncTimer = setTimeout(() => runSync(), ms)
 }
 
 async function runSync({ manual = false } = {}) {
-  if (!drive.hasToken) { renderDrive(); if (manual) toast('드라이브 연결이 만료됐습니다. 다시 연결해 주세요.'); return }
+  if (!drive.connected) { renderDrive(); return }
   if (!navigator.onLine) { syncError = '인터넷 연결 없음'; renderDrive(); return }
   if (syncing) { syncAgain = true; return }
   syncing = true; syncError = ''
   renderDrive()
   try {
     if (saveTimer) await flushSave()
-    const { root, fonts: fontDir } = await drive.ensureFolders()
+    const st = await drive.state()
+    const { root, fonts: fontDir } = st.folders
     // 1) 이 기기에서 지운 것을 드라이브 휴지통으로
     for (const t of [...tombs]) { await drive.trash(t.fileId); tombs = tombs.filter(x => x !== t); saveTombs() }
     // 2) 문서
-    const remote = await drive.listKind(root, 'doc')
+    const remote = st.docs || []
     const byId = new Map(remote.map(f => [f.appProperties?.arId, f]))
     const seen = new Set()
     for (const d of [...docs]) {
@@ -1544,13 +1548,13 @@ async function runSync({ manual = false } = {}) {
       await pullDoc(incoming, incoming, r)
     }
     // 4) 글꼴
-    await syncFonts(fontDir)
+    await syncFonts(fontDir, st.fonts || [])
     lastSync = Date.now()
     renderDocs()
   } catch (e) {
     console.error(e)
-    syncError = e.status === 401 ? '' : (e.message || '드라이브와 맞추지 못했습니다')
-    if (manual || e.status !== 401) toast(e.status === 401 ? '드라이브 연결이 만료됐습니다. 다시 연결해 주세요.' : '드라이브와 맞추지 못했습니다. ' + (e.message || ''))
+    syncError = e.message || '드라이브와 맞추지 못했습니다'
+    if (manual || e.code === 'secret') toast('드라이브와 맞추지 못했습니다. ' + (e.message || ''))
   } finally {
     syncing = false
     renderDrive()
@@ -1584,8 +1588,7 @@ async function dropLocalDoc(d) {
   if (cur === d) { cur = null; docs.length ? openDoc(docs[0]) : await createDoc() }
 }
 
-async function syncFonts(fontDir) {
-  const remote = await drive.listKind(fontDir, 'font')
+async function syncFonts(fontDir, remote) {
   const byId = new Map(remote.map(f => [f.appProperties?.arId, f]))
   for (const f of [...fonts]) {
     const r = byId.get(f.id)
@@ -1632,37 +1635,77 @@ function askConflict(d, incoming, r) {
 }
 
 function renderDrive() {
-  const on = drive.hasToken
+  const on = drive.connected
   $('driveConnect').hidden = on
-  $('driveConnect').textContent = drive.everConnected ? '드라이브 다시 연결' : '구글 드라이브 연결'
   $('driveSync').hidden = !on
-  $('driveOff').hidden = !drive.everConnected
+  $('driveCode').hidden = !on
+  $('driveOff').hidden = !on
   const t = lastSync ? new Date(lastSync).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' }) : ''
   const msg = syncing ? '드라이브와 맞추는 중'
-    : !on ? (drive.everConnected ? '연결이 만료됐습니다. 다시 연결하면 이어서 맞춥니다.' : '연결하면 문서와 글꼴이 개인 구글 드라이브의 Akashic_Recorder 폴더에 저장됩니다.')
+    : !on ? '연결하면 문서와 글꼴이 개인 구글 드라이브의 Akashic_Recorder 폴더에 저장되고, 기기끼리 자동으로 맞춰집니다.'
     : syncError ? `맞추지 못함: ${syncError}`
     : t ? `${t}에 드라이브와 맞춤` : '연결됨'
   $('driveState').textContent = msg
   $('driveBadge').textContent = syncing ? '· 드라이브 맞추는 중' : (on && lastSync && !syncError ? '· 드라이브 반영됨' : '')
 }
-$('driveConnect').onclick = async () => {
+
+// 연결 설정 창: 처음 설정(스크립트 코드 붙여 넣기 → 웹 앱 주소) 또는 다른 기기의 연결 코드 붙여 넣기
+function setBridgeTab(t) {
+  $('bmTabNew').setAttribute('aria-selected', String(t === 'new'))
+  $('bmTabCode').setAttribute('aria-selected', String(t === 'code'))
+  $('bmNewPane').hidden = t !== 'new'
+  $('bmCodePane').hidden = t !== 'code'
+  $('bridgeModal').dataset.tab = t
+}
+$('driveConnect').onclick = () => {
+  $('bmScript').value = scriptCode(pendingSecret())
+  $('bmUrl').value = ''
+  $('bmCodeIn').value = ''
+  $('bmMsg').textContent = ''
+  setBridgeTab('new')
+  $('bridgeModal').hidden = false
+}
+$('bmTabNew').onclick = () => setBridgeTab('new')
+$('bmTabCode').onclick = () => setBridgeTab('code')
+$('bmCancel').onclick = () => { $('bridgeModal').hidden = true }
+$('bridgeModal').addEventListener('keydown', e => { if (e.key === 'Escape') $('bmCancel').click() })
+$('bmCopyScript').onclick = async () => {
+  try { await navigator.clipboard.writeText($('bmScript').value); toast('스크립트 코드를 복사했습니다.') }
+  catch { $('bmScript').select(); toast('복사가 막혀 있습니다. 코드 칸을 길게 눌러 직접 복사해 주세요.') }
+}
+$('bmConnect').onclick = async () => {
+  let cfg
+  if ($('bridgeModal').dataset.tab === 'code') {
+    cfg = decodeLinkCode($('bmCodeIn').value)
+    if (!cfg) return ($('bmMsg').textContent = '연결 코드 형식이 맞지 않습니다. AR1. 로 시작하는 코드 전체를 붙여 넣어 주세요.')
+  } else {
+    const url = $('bmUrl').value.trim()
+    if (!validBridgeUrl(url)) return ($('bmMsg').textContent = '웹 앱 주소는 https://script.google.com/macros/s/… 로 시작하고 /exec 로 끝나야 합니다.')
+    cfg = { url, secret: pendingSecret() }
+  }
+  $('bmMsg').textContent = '연결을 확인하는 중입니다…'
+  $('bmConnect').disabled = true
   try {
-    await drive.authorize()
+    await drive.connect(cfg)
+    $('bridgeModal').hidden = true
+    toast('드라이브에 연결했습니다.')
     renderDrive()
     await runSync({ manual: true })
   } catch (e) {
-    if (e.code !== 'popup_closed') toast(e.message || '드라이브에 연결하지 못했습니다.')
-    renderDrive()
-  }
+    $('bmMsg').textContent = e.message || '연결하지 못했습니다.'
+  } finally { $('bmConnect').disabled = false }
+}
+$('driveCode').onclick = async () => {
+  const code = drive.linkCode
+  try { await navigator.clipboard.writeText(code); toast('다른 기기 연결 코드를 복사했습니다. 남에게 보내지 마세요.') }
+  catch { ask('다른 기기 연결 코드', code, null) }
 }
 $('driveSync').onclick = () => runSync({ manual: true })
-$('driveOff').onclick = () => ask('드라이브 연결을 끊을까요?', '이 기기의 문서와 드라이브의 파일은 그대로 남습니다. 다시 연결하면 이어서 맞춥니다.', async () => {
+$('driveOff').onclick = () => ask('이 기기의 드라이브 연결을 끊을까요?', '이 기기의 문서와 드라이브의 파일은 그대로 남습니다. 다시 연결하려면 연결 코드가 필요합니다.', async () => {
   drive.disconnect(); lastSync = 0; renderDrive()
 })
 addEventListener('online', () => scheduleSync(1000))
 document.addEventListener('visibilitychange', () => { if (!document.hidden) scheduleSync(1500) })
-// 구글 로그인 도구를 미리 불러 두어야 버튼을 누르는 순간 창이 바로 열린다
-if (!window.AKASHIC_DRIVE_FAKE_TOKEN) drive.loadGis().catch(() => {})
 
 /* ---------- 시작 ---------- */
 async function start() {
@@ -1682,7 +1725,7 @@ async function start() {
   }
   openDoc(docs[0])
   renderDrive()
-  if (drive.hasToken) runSync()
+  if (drive.connected) runSync()
 }
 
 addEventListener('pagehide', () => { if (saveTimer) flushSave() })
