@@ -1,0 +1,19 @@
+# 의존성·빌드 부산물
+node_modules/
+.DS_Store
+Thumbs.db
+
+# 개인 파일은 공개 저장소에 올리지 않는다 (CLAUDE.md의 '공개 저장소 규칙')
+# 시험용으로 올려 본 글꼴: 저장소에 넣는 기본 글꼴은 fonts/ 안의 OFL 파일만
+*.ttf
+*.otf
+*.woff
+*.ttc
+# 실제로 쓴 문서·원고·백업
+private/
+docs-local/
+backup/
+*.backup.json
+# 테스트 산출물
+test-output/
+playwright-report/

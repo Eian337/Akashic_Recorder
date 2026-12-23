@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>메모장 시험판</title>
+<meta name="claude:search" content="리치 텍스트 메모장 편집기의 시험판. 문서를 여러 개 만들고 굵게, 이탤릭, 밑줄, 글자색, 루비 문자, 직접 올린 글꼴로 글을 꾸미며 txt와 md 파일을 열고 저장한다. 회색 바탕 위에 흰 종이가 놓인 워드프로세서 형태이고, PNG와 PDF로 내보낼 수 있다.">
+<!-- 팔레트: Happy Hues #9 (https://www.happyhues.co/palettes/9) — 배경 #eff0f3, 제목 #0d0d0d, 본문 #2a2a2a, 강조 #ff8e3c, 보조 #fffffe, 3차 #d9376e -->
+<style>
+@font-face{font-family:"Pretendard";src:url(fonts/PretendardVariable.woff2) format("woff2");font-weight:45 920;font-display:swap}
+/* 밝은 모드 팔레트: Happy Hues #9 / 어두운 모드 팔레트: Happy Hues #13 (https://www.happyhues.co/palettes/13) — 배경 #0f0e17, 제목 #fffffe, 본문 #a7a9be, 버튼 #ff8906. 종이·표면 #191726은 배경과 같은 색상에서 밝기만 올린 값 */
+:root{color-scheme:light;--bg:#eff0f3;--bg-rgb:239,240,243;--surface:#fffffe;--surface-hi:#ffffff;--ink:#0d0d0d;--ink-inv:#fffffe;--text:#2a2a2a;--muted:rgba(42,42,42,.7);--line:rgba(13,13,13,.1);--hover:rgba(13,13,13,.06);--on:rgba(13,13,13,.12);--sh:13,13,13;--accent:#ff8e3c;--on-accent:#0d0d0d;
+ --paper:#fffffe;--doc-text:#2a2a2a;--doc-head:#0d0d0d;--doc-quote:#4a4a4a;--doc-rule:rgba(13,13,13,.16);--doc-code:#eff0f3;--doc-faint:rgba(42,42,42,.4);--ui:"Pretendard",system-ui,sans-serif}
+:root[data-mode=dark]{color-scheme:dark;--bg:#0f0e17;--bg-rgb:15,14,23;--surface:#191726;--surface-hi:#211f31;--ink:#fffffe;--ink-inv:#0f0e17;--text:#a7a9be;--muted:rgba(167,169,190,.8);--line:rgba(255,255,254,.1);--hover:rgba(255,255,254,.06);--on:rgba(255,255,254,.13);--sh:0,0,0;--accent:#ff8906;--on-accent:#0f0e17;
+ --paper:#191726;--doc-text:#a7a9be;--doc-head:#fffffe;--doc-quote:#8f91a8;--doc-rule:rgba(255,255,254,.16);--doc-code:#0f0e17;--doc-faint:rgba(167,169,190,.4)}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.6 var(--ui);word-break:keep-all;overflow-wrap:break-word;overflow:hidden}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<script>try{const m=localStorage.getItem('memo-mode');const t=document.documentElement.dataset.theme;document.documentElement.dataset.mode=(m==='light'||m==='dark')?m:(t==='dark'||t==='light'?t:(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'))}catch{}</script>
+</head>
+<body>
+
+<style>
+.app{display:grid;grid-template-columns:248px minmax(0,1fr);height:100dvh}
+.side{display:flex;flex-direction:column;gap:24px;padding:16px 12px;overflow-y:auto;border-right:1px solid var(--line)}
+.side h2{margin:0 8px 8px;font-size:13px;font-weight:600;color:var(--muted)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:40px;padding:0 14px;border:0;border-radius:8px;background:var(--surface);box-shadow:0 1px 2px rgba(var(--sh),.12);font-weight:600}
+.btn:hover{background:var(--surface-hi)}
+.btn.main{background:var(--accent);color:var(--on-accent)}
+.btn.main:hover{filter:brightness(1.04)}
+.btn.wide{width:100%}
+.list{display:flex;flex-direction:column;gap:2px;margin:0;padding:0;list-style:none}
+.item{display:flex;align-items:center;gap:4px;border-radius:8px}
+.item:hover{background:var(--hover)}
+.item.cur{background:var(--surface);box-shadow:0 1px 2px rgba(var(--sh),.1)}
+.item>button:first-child{flex:1;display:flex;flex-direction:column;align-items:flex-start;padding:8px 10px;border:0;background:none;text-align:left}
+.item b{font-weight:600;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.item small{font-size:12px;color:var(--muted)}
+.x{flex:none;width:32px;height:32px;border:0;border-radius:6px;background:none;color:var(--muted);opacity:0}
+.item:hover .x,.x:focus-visible{opacity:1}
+.x:hover{background:var(--on);color:var(--ink)}
+.font-row{display:flex;align-items:center;gap:4px;padding:6px 10px;border-radius:8px}
+.font-row span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:16px;color:var(--ink)}
+.font-row .x{opacity:1}
+.note{margin:6px 10px 0;font-size:12px;color:var(--muted)}
+.scrim{display:none}
+.seg{display:flex;gap:2px;padding:3px;border-radius:10px;background:var(--hover)}
+.seg button{flex:1;min-height:38px;border:0;border-radius:8px;background:none;font-size:14px;color:var(--muted)}
+.seg button[aria-pressed=true]{background:var(--surface);color:var(--ink);font-weight:600;box-shadow:0 1px 2px rgba(var(--sh),.15)}
+@media (max-width:860px){
+ .app{grid-template-columns:minmax(0,1fr)}
+ .side{position:fixed;inset:0 auto 0 0;width:min(300px,86vw);z-index:30;background:var(--bg);transform:translateX(-105%);transition:transform .2s}
+ .app.open .side{transform:none;box-shadow:4px 0 24px rgba(var(--sh),.3)}
+ .app.open .scrim{display:block;position:fixed;inset:0;z-index:20;background:rgba(var(--sh),.35)}
+}
+</style>
+<div class="app" id="app">
+ <aside class="side" id="side">
+  <section>
+   <button class="btn main wide" id="newDoc">새 문서</button>
+  </section>
+  <section>
+   <h2>문서</h2>
+   <ul class="list" id="docList"></ul>
+  </section>
+  <section>
+   <h2>글꼴</h2>
+   <div id="fontList"></div>
+   <button class="btn wide" id="addFont">글꼴 파일 올리기</button>
+   <p class="note">ttf, otf, woff, woff2를 올릴 수 있습니다. 지금은 이 기기의 브라우저에만 저장됩니다.</p>
+  </section>
+  <section>
+   <h2 id="modeLabel">화면</h2>
+   <div class="seg" id="modeSeg" role="group" aria-labelledby="modeLabel">
+    <button data-mode="auto" aria-pressed="true">자동</button><button data-mode="light" aria-pressed="false">밝게</button><button data-mode="dark" aria-pressed="false">어둡게</button>
+   </div>
+   <p class="note">자동은 기기나 Claude 화면 설정을 따릅니다. 글자색을 지정하지 않은 글자는 화면에 맞는 기본색으로 보이고, 지정한 글자색은 어느 화면에서나 그대로 보입니다.</p>
+  </section>
+ </aside>
+ <div class="scrim" id="scrim"></div>
+
+ <style>
+ .work{display:flex;flex-direction:column;height:100dvh;overflow:hidden}
+ .bar{display:flex;align-items:center;gap:4px;padding:8px 12px;background:var(--surface);box-shadow:0 1px 3px rgba(var(--sh),.08);overflow-x:auto;scrollbar-width:thin;flex:none;position:relative;z-index:5}
+ .sep{flex:none;width:1px;height:24px;margin:0 4px;background:var(--line)}
+ .tb{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:40px;height:40px;padding:0 6px;border:0;border-radius:8px;background:none;color:var(--text)}
+ .tb:hover{background:var(--hover)}
+ .tb.on{background:var(--on);color:var(--ink)}
+ .tb:disabled{opacity:.35;cursor:default;background:none}
+ .tb svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+ .tb.txt{font-weight:600}
+ .sel{flex:none;height:40px;padding:0 8px;border:0;border-radius:8px;background:var(--hover);font-size:14px;max-width:150px}
+ .sel:hover{background:var(--on)}
+ .colorbtn{flex-direction:column;gap:0;line-height:1}
+ .colorbtn i{display:block;width:18px;height:4px;margin-top:3px;border-radius:2px;background:var(--ink);box-shadow:0 0 0 1px var(--line)}
+ .strokeicon{font-size:19px;font-weight:800;color:transparent;-webkit-text-stroke:1.2px var(--ink)}
+ .hlicon{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:4px;box-shadow:inset 0 0 0 1.5px var(--line);font-size:15px}
+ .size{flex:none;display:flex;align-items:center;height:40px;border-radius:8px;background:var(--hover)}
+ .size:hover,.size:focus-within{background:var(--on)}
+ .size input{width:44px;height:40px;padding:0 0 0 10px;border:0;background:none;font-size:15px;text-align:center}
+ .size input::placeholder{color:var(--muted)}
+ .size .tb{min-width:28px;padding:0 4px}
+ .rubyicon{font-size:15px}
+ .rubyicon rt{font-size:11px}
+ .menu-only{display:none}
+ @media (max-width:860px){.menu-only{display:inline-flex}.docset label{display:none}}
+ </style>
+ <main class="work">
+  <div class="bar" id="bar" role="toolbar" aria-label="서식 도구">
+   <button class="tb menu-only" id="menuBtn" aria-label="문서 목록 열기" title="문서 목록"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+   <button class="tb" id="openFile" title="txt·md 파일 열기">열기</button>
+   <button class="tb" id="exportBtn" title="파일로 저장·내보내기" aria-haspopup="true">내보내기</button>
+   <span class="sep"></span>
+   <button class="tb" data-cmd="undo" title="되돌리기 (Ctrl+Z)" aria-label="되돌리기"><svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg></button>
+   <button class="tb" data-cmd="redo" title="다시 하기 (Ctrl+Shift+Z)" aria-label="다시 하기"><svg viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h3"/></svg></button>
+   <span class="sep"></span>
+   <select class="sel" id="blockSel" title="문단 종류" aria-label="문단 종류">
+    <option value="p">본문</option><option value="1">제목 1</option><option value="2">제목 2</option><option value="3">제목 3</option>
+   </select>
+   <select class="sel" id="fontSel" title="글꼴" aria-label="글꼴"></select>
+   <div class="size"><input id="sizeIn" inputmode="decimal" autocomplete="off" aria-label="글자 크기" title="글자 크기 (위·아래 화살표, Ctrl+[ / Ctrl+]로 1씩 조절)"><button class="tb" id="sizeMenuBtn" aria-label="자주 쓰는 크기" title="자주 쓰는 크기" aria-haspopup="true"><svg viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></svg></button></div>
+   <span class="sep"></span>
+   <button class="tb txt" data-mark="bold" title="굵게 (Ctrl+B)" aria-label="굵게"><b>B</b></button>
+   <button class="tb txt" data-mark="italic" title="이탤릭 (Ctrl+I)" aria-label="이탤릭"><i style="font-family:serif">I</i></button>
+   <button class="tb txt" data-mark="underline" title="밑줄 (Ctrl+U)" aria-label="밑줄"><u>U</u></button>
+   <button class="tb txt" data-mark="strike" title="취소선" aria-label="취소선"><s>S</s></button>
+   <button class="tb colorbtn" id="colorBtn" title="글자색" aria-label="글자색" aria-haspopup="true"><span>가</span><i id="colorBar"></i></button>
+   <button class="tb" id="hlBtn" title="형광펜" aria-label="형광펜" aria-haspopup="true"><span class="hlicon" id="hlSwatch">가</span></button>
+   <button class="tb" id="strokeBtn" title="글자 테두리" aria-label="글자 테두리" aria-haspopup="true"><span class="strokeicon" id="strokeIcon">가</span></button>
+   <button class="tb" id="rubyBtn" title="루비 달기·고치기" aria-label="루비"><ruby class="rubyicon">字<rt>루비</rt></ruby></button>
+   <span class="sep"></span>
+   <button class="tb" data-align="left" title="왼쪽 정렬" aria-label="왼쪽 정렬"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h14"/></svg></button>
+   <button class="tb" data-align="center" title="가운데 정렬" aria-label="가운데 정렬"><svg viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M5 18h14"/></svg></button>
+   <button class="tb" data-align="right" title="오른쪽 정렬" aria-label="오른쪽 정렬"><svg viewBox="0 0 24 24"><path d="M4 6h16M10 12h10M6 18h14"/></svg></button>
+   <span class="sep"></span>
+   <button class="tb" data-cmd="bulletList" title="글머리 목록" aria-label="글머리 목록"><svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r=".8"/><circle cx="4.5" cy="12" r=".8"/><circle cx="4.5" cy="18" r=".8"/></svg></button>
+   <button class="tb" data-cmd="orderedList" title="번호 목록" aria-label="번호 목록"><svg viewBox="0 0 24 24"><path d="M10 6h10M10 12h10M10 18h10M4 5h1.5v4M4 9h3M4 14.5c0-.8.6-1.5 1.5-1.5S7 13.6 7 14.3c0 1.2-3 1.7-3 3.7h3"/></svg></button>
+   <button class="tb" data-cmd="blockquote" title="인용" aria-label="인용"><svg viewBox="0 0 24 24"><path d="M5 5v14M9 8h11M9 12h11M9 16h7"/></svg></button>
+  </div>
+
+  <style>
+  .scroll-area{flex:1;overflow-y:auto;padding:24px 16px 96px}
+  .page{max-width:794px;margin:0 auto}
+  .meta{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:12px}
+  .title{flex:1 1 260px;height:44px;padding:0 4px;border:0;background:none;font-size:22px;font-weight:700;color:var(--ink);letter-spacing:-.02em}
+  .title::placeholder{color:var(--muted);font-weight:600}
+  .title:hover{background:var(--hover);border-radius:8px}
+  .docset{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted)}
+  .docset .sel{height:36px;font-size:13px}
+  .state{font-size:12px;color:var(--muted);white-space:nowrap}
+  .paper{background:var(--paper);border-radius:4px;box-shadow:0 1px 2px rgba(var(--sh),.1),0 4px 16px rgba(var(--sh),.08);padding:64px 72px;min-height:1000px}
+  @media (max-width:600px){.scroll-area{padding:12px 0 80px}.meta{padding:0 12px}.paper{padding:32px 20px;border-radius:0;min-height:70vh}}
+  /* 문서 본문 — 편집 화면과 내보내기에 함께 쓰는 서식 */
+  .doc{font-family:var(--doc-font,"Pretendard"),"Pretendard",sans-serif;font-size:var(--doc-size,17px);line-height:1.8;color:var(--doc-text);letter-spacing:-.01em;word-break:keep-all;overflow-wrap:break-word}
+  .doc>*:first-child{margin-top:0}
+  .doc p{margin:0}
+  .doc p:empty{min-height:1.8em}
+  .doc h1,.doc h2,.doc h3{color:var(--doc-head);line-height:1.3;letter-spacing:-.02em;margin:1.4em 0 .5em}
+  .doc h1{font-size:1.75em}.doc h2{font-size:1.4em}.doc h3{font-size:1.15em}
+  .doc ul,.doc ol{margin:.4em 0;padding-left:1.5em}
+  .doc blockquote{margin:.8em 0;padding:.1em 0 .1em 1em;border-left:3px solid var(--doc-rule);color:var(--doc-quote)}
+  .doc pre{background:var(--doc-code);padding:.8em 1em;border-radius:6px;overflow-x:auto;font-size:.88em}
+  .doc code{font-family:ui-monospace,Consolas,monospace;font-size:.9em}
+  .doc hr{border:0;border-top:1px solid var(--doc-rule);margin:1.6em 0}
+  .doc ruby{ruby-position:over}
+  .doc rt{font-size:.5em;line-height:1;letter-spacing:0}
+  .doc [data-stroke] rt{-webkit-text-stroke-width:calc(var(--sw) * var(--sf) * .5)}
+  /* 그라데이션 글자 + 바깥쪽 테두리: 일반 테두리 대신 글자 모양을 넓혀 밑에 까는 SVG 필터(--so, app.js의 outlineFilterId)를 쓴다 */
+  .doc [data-grad][data-stroke*='"pos":"out"'],.doc [data-grad][data-stroke*='"pos":"out"'] rt{-webkit-text-stroke-width:0!important}
+  .doc [data-grad][data-stroke*='"pos":"out"']{filter:var(--so)}
+  .doc mark{color:inherit;background:none;border-radius:2px;padding:0 .08em;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+  .ProseMirror{outline:none;min-height:600px}
+  .ProseMirror ruby{cursor:pointer;border-radius:3px}
+  .ProseMirror ruby:hover{background:rgba(255,142,60,.18)}
+  .ProseMirror .ProseMirror-selectednode,.ProseMirror ruby.ProseMirror-selectednode{background:rgba(255,142,60,.3);outline:none}
+  .ProseMirror p.is-editor-empty:first-child::before{content:attr(data-placeholder);float:left;height:0;color:var(--doc-faint);pointer-events:none}
+  </style>
+  <div class="scroll-area" id="scrollArea">
+   <div class="page">
+    <div class="meta">
+     <input class="title" id="title" placeholder="제목 없음" aria-label="문서 제목" autocomplete="off">
+     <div class="docset">
+      <label for="docFont">문서 기본 글꼴</label>
+      <select class="sel" id="docFont"></select>
+      <select class="sel" id="docSize" aria-label="문서 기본 크기"></select>
+     </div>
+     <span class="state" id="state">불러오는 중</span>
+    </div>
+    <div class="paper"><div class="doc" id="editor"></div></div>
+   </div>
+  </div>
+ </main>
+</div>
+
+<style>
+.pop{position:fixed;z-index:40;min-width:220px;padding:8px;background:var(--surface);border-radius:10px;box-shadow:0 2px 6px rgba(var(--sh),.14),0 12px 32px rgba(var(--sh),.2)}
+.pop[hidden],.pop [hidden]{display:none!important}
+.pop .btn:not(.main){background:var(--hover);box-shadow:none}
+.pop .btn:not(.main):hover{background:var(--on)}
+.pop .row{display:flex;align-items:center;gap:8px;padding:4px}
+.pop .mi{display:flex;flex-direction:column;align-items:flex-start;width:100%;min-height:44px;padding:8px 12px;border:0;border-radius:6px;background:none;text-align:left}
+.pop .mi:hover{background:var(--hover)}
+.pop .mi small{font-size:12px;color:var(--muted)}
+.pop h3{margin:6px 8px 4px;font-size:12px;font-weight:600;color:var(--muted)}
+.presets{display:grid;grid-template-columns:repeat(5,44px);gap:4px;padding:4px 8px 8px}
+.presets button{height:40px;border:0;border-radius:6px;background:var(--hover);font-size:14px}
+.presets button:hover{background:var(--on)}
+.tabs{display:flex;gap:2px;margin:0 4px 6px;padding:3px;border-radius:8px;background:var(--hover)}
+.tabs button{flex:1;min-height:34px;border:0;border-radius:6px;background:none;font-size:13px;color:var(--muted)}
+.tabs button[aria-selected=true]{background:var(--surface);color:var(--ink);font-weight:600;box-shadow:0 1px 2px rgba(var(--sh),.15)}
+#colorPop,#strokePop{width:min(320px,calc(100vw - 16px));overflow-y:auto;overscroll-behavior:contain}
+.gprev{margin:4px;padding:12px;background:var(--paper);text-align:center;font-size:24px;font-weight:700;line-height:1.3}
+.gprev.hl{background-color:var(--paper)}
+.gprev.hl span{padding:2px 6px;border-radius:3px}
+.gbar{position:relative;height:28px;margin:12px 14px 4px;border-radius:6px;background:repeating-conic-gradient(rgba(var(--sh),.12) 0 25%,transparent 0 50%) 0 0/12px 12px;box-shadow:inset 0 0 0 1px var(--line);cursor:copy;touch-action:none}
+.gbar-fill{position:absolute;inset:0;border-radius:6px}
+.gh{position:absolute;top:-6px;width:22px;height:40px;margin-left:-11px;border:0;border-radius:6px;background:none;cursor:grab;touch-action:none}
+.gh::after{content:"";position:absolute;inset:4px 4px;border-radius:4px;background:var(--c);box-shadow:0 0 0 2px var(--surface),0 0 0 3px rgba(var(--sh),.35)}
+.gh[aria-pressed=true]::after{box-shadow:0 0 0 2px var(--surface),0 0 0 4px var(--ink)}
+.ghint{margin:0 8px 4px;font-size:12px;color:var(--muted)}
+.gsec{margin:6px 4px;padding:6px 4px;border-top:1px solid var(--line)}
+.rng{display:grid;grid-template-columns:92px minmax(0,1fr) 40px;align-items:center;gap:8px;padding:2px 4px;font-size:13px;color:var(--muted)}
+.rng input{width:100%;accent-color:var(--accent)}
+.rng output{text-align:right;font-variant-numeric:tabular-nums;color:var(--text)}
+.pop .row.wrap{flex-wrap:wrap}
+.chk{display:inline-flex;align-items:center;gap:6px;min-height:36px;font-size:14px}
+.dirs{display:grid;grid-template-columns:repeat(8,1fr);gap:2px;padding:2px 4px 4px}
+.dirs button{height:32px;border:0;border-radius:6px;background:none;color:var(--muted)}
+.dirs button:hover{background:var(--hover);color:var(--ink)}
+.dirs svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#gSaved button{width:44px;border-radius:6px}
+.sw{display:flex;flex-wrap:wrap;gap:6px;padding:4px 8px 8px}
+.sw button{width:28px;height:28px;border:0;border-radius:50%;box-shadow:inset 0 0 0 1px var(--line)}
+.hex{width:100px;height:36px;padding:0 8px;border:0;border-radius:6px;background:var(--hover);font-size:14px}
+input[type=color]{width:44px;height:36px;padding:0;border:0;background:none}
+.small{min-height:36px;padding:0 10px;font-size:13px;font-weight:500}
+.modal{position:fixed;inset:0;z-index:50;display:grid;place-items:center;padding:16px;background:rgba(var(--sh),.4)}
+.modal[hidden]{display:none}
+.card{width:min(420px,100%);padding:24px;background:var(--surface);border-radius:12px;box-shadow:0 12px 40px rgba(var(--sh),.3)}
+.card h3{margin:0 0 16px;font-size:18px;color:var(--ink)}
+.card label{display:block;margin:12px 0 4px;font-size:13px;font-weight:600;color:var(--muted)}
+.card input[type=text]{width:100%;height:44px;padding:0 12px;border:0;border-radius:8px;background:var(--hover);font-size:16px}
+.card p{margin:0}
+.preview{margin-top:16px;padding:16px;border-radius:8px;background:var(--bg);text-align:center;font-size:28px;color:var(--ink)}
+.preview rt{font-size:.5em}
+.acts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:20px}
+.acts .left{margin-right:auto}
+.toast{position:fixed;left:50%;bottom:24px;z-index:60;transform:translateX(-50%);max-width:calc(100vw - 32px);padding:12px 18px;border-radius:10px;background:var(--ink);color:var(--ink-inv);font-size:14px;box-shadow:0 6px 20px rgba(13,13,13,.25)}
+.toast[hidden]{display:none}
+.drop{position:fixed;inset:0;z-index:70;display:grid;place-items:center;background:rgba(var(--bg-rgb),.9);font-size:20px;font-weight:600;color:var(--ink);pointer-events:none}
+.drop[hidden]{display:none}
+</style>
+<div class="pop" id="exportPop" hidden role="menu">
+ <button class="mi" data-exp="md" role="menuitem">Markdown (.md)<small>서식과 루비를 함께 저장</small></button>
+ <button class="mi" data-exp="txt" role="menuitem">텍스트 (.txt)<small>글자만 저장, 루비는 괄호로</small></button>
+ <button class="mi" data-exp="png" role="menuitem">이미지 (.png)<small>문서 전체를 한 장으로</small></button>
+ <button class="mi" data-exp="pdf" role="menuitem">PDF (.pdf)<small>A4 쪽으로 나눔, 이미지형</small></button>
+</div>
+<div class="pop" id="colorPop" hidden>
+ <h3 id="colorTitle">글자색</h3>
+ <div class="tabs" role="tablist" aria-label="칠 방식">
+  <button role="tab" id="tabSolid" aria-selected="true" aria-controls="solidPane">단색</button><button role="tab" id="tabGrad" aria-selected="false" aria-controls="gradPane">그라데이션</button>
+ </div>
+ <div id="solidPane" role="tabpanel" aria-labelledby="tabSolid">
+  <div class="row"><input type="color" id="colorPick" aria-label="색 고르기"><input class="hex" id="colorHex" aria-label="색 코드" placeholder="#000000" autocomplete="off"><button class="btn small" id="colorApply">적용</button></div>
+  <h3>저장한 색</h3>
+  <div class="sw" id="swatches"></div>
+  <div class="row"><button class="btn small" id="swatchAdd">지금 색 저장</button></div>
+ </div>
+ <div id="gradPane" role="tabpanel" aria-labelledby="tabGrad" hidden>
+  <div class="gprev" id="gPrev"><span id="gText">가나다 ABC 그라데이션</span></div>
+  <div class="gbar" id="gBar" title="막대를 누르면 색이 추가되고, 손잡이를 끌면 위치가 바뀝니다"><div class="gbar-fill" id="gBarFill"></div></div>
+  <p class="ghint">막대를 누르면 색 추가, 손잡이를 끌면 위치 이동</p>
+  <div class="gsec">
+   <div class="row"><input type="color" id="gC" aria-label="고른 색"><input class="hex" id="gHex" aria-label="고른 색 코드" autocomplete="off"><button class="btn small" id="gDel">이 색 빼기</button></div>
+   <label class="rng"><span>투명도</span><input type="range" id="gA" min="0" max="100"><output id="gAo"></output></label>
+   <label class="rng"><span>위치</span><input type="range" id="gP" min="0" max="100"><output id="gPo"></output></label>
+   <div id="gEdge">
+    <label class="rng"><span>다음 색과 경계</span><input type="range" id="gSoft" min="0" max="100"><output id="gSofto"></output></label>
+    <label class="rng"><span>경계 중간점</span><input type="range" id="gMid" min="1" max="99"><output id="gMido"></output></label>
+   </div>
+  </div>
+  <div class="gsec">
+   <div class="row wrap">
+    <select class="sel" id="gType" aria-label="그라데이션 모양"><option value="linear">직선</option><option value="radial">원형</option><option value="conic">회전형</option></select>
+    <label class="chk"><input type="checkbox" id="gRep"> 반복</label>
+   </div>
+   <label class="rng" id="gRepRow"><span>반복 간격</span><input type="range" id="gRepSize" min="5" max="100"><output id="gRepSizeo"></output></label>
+   <div id="gAngRow">
+    <label class="rng"><span id="gAngLabel">방향</span><input type="range" id="gAng" min="0" max="359"><output id="gAngo"></output></label>
+    <div class="dirs" id="gDirs"></div>
+   </div>
+   <div id="gRadRow" class="row wrap">
+    <select class="sel" id="gShape" aria-label="원 모양"><option value="ellipse">타원</option><option value="circle">정원</option></select>
+    <select class="sel" id="gSize" aria-label="퍼지는 범위"><option value="farthest-corner">가장 먼 모서리까지</option><option value="closest-side">가장 가까운 변까지</option><option value="closest-corner">가장 가까운 모서리까지</option><option value="farthest-side">가장 먼 변까지</option></select>
+   </div>
+   <div id="gCenterRow">
+    <label class="rng"><span>중심 가로</span><input type="range" id="gCx" min="0" max="100"><output id="gCxo"></output></label>
+    <label class="rng"><span>중심 세로</span><input type="range" id="gCy" min="0" max="100"><output id="gCyo"></output></label>
+   </div>
+   <label class="rng"><span>전체 진하기</span><input type="range" id="gOp" min="0" max="100"><output id="gOpo"></output></label>
+  </div>
+  <h3>저장한 그라데이션</h3>
+  <div class="sw" id="gSaved"></div>
+  <div class="row wrap"><button class="btn small" id="gSave">지금 그라데이션 저장</button><button class="btn small main" id="gApply">적용</button></div>
+ </div>
+ <div class="row"><button class="btn small" id="colorClear">색 없애기</button></div>
+</div>
+<div class="pop" id="strokePop" hidden>
+ <h3>글자 테두리</h3>
+ <div class="gprev"><span id="sPrev">가나다 ABC 테두리</span></div>
+ <div class="row"><input type="color" id="sPick" aria-label="테두리 색"><input class="hex" id="sHex" aria-label="테두리 색 코드" autocomplete="off"></div>
+ <label class="rng"><span>두께</span><input type="range" id="sW" min="0.5" max="10" step="0.5"><output id="sWo"></output></label>
+ <label class="rng"><span>테두리 투명도</span><input type="range" id="sA" min="0" max="100"><output id="sAo"></output></label>
+ <div class="seg" id="sPos" role="group" aria-label="테두리 위치" style="margin:6px 4px">
+  <button data-pos="out" aria-pressed="true">글자 바깥쪽</button><button data-pos="center" aria-pressed="false">글자 선 가운데</button>
+ </div>
+ <h3>저장한 색</h3>
+ <div class="sw" id="sSwatches"></div>
+ <div class="row wrap"><button class="btn small" id="sClear">테두리 없애기</button><button class="btn small main" id="sApply">적용</button></div>
+</div>
+<div class="pop" id="sizePop" hidden>
+ <h3>자주 쓰는 크기</h3>
+ <div class="presets" id="sizePresets"></div>
+ <div class="row"><button class="btn small" id="sizeReset">문서 기본 크기로</button></div>
+</div>
+<div class="modal" id="rubyModal" hidden role="dialog" aria-modal="true" aria-labelledby="rubyTitle">
+ <form class="card" id="rubyForm">
+  <h3 id="rubyTitle">루비 달기</h3>
+  <label for="rubyBase">본문 글자</label>
+  <input type="text" id="rubyBase" autocomplete="off">
+  <label for="rubyRt">위에 달 글자</label>
+  <input type="text" id="rubyRt" autocomplete="off">
+  <div class="preview" id="rubyPreview"></div>
+  <div class="acts">
+   <button type="button" class="btn left" id="rubyRemove">루비 풀기</button>
+   <button type="button" class="btn" id="rubyCancel">취소</button>
+   <button type="submit" class="btn main">적용</button>
+  </div>
+ </form>
+</div>
+<div class="modal" id="askModal" hidden role="dialog" aria-modal="true" aria-labelledby="askTitle">
+ <div class="card">
+  <h3 id="askTitle"></h3>
+  <p id="askText"></p>
+  <div class="acts"><button class="btn" id="askNo">취소</button><button class="btn main" id="askYes">지우기</button></div>
+ </div>
+</div>
+<div class="toast" id="toast" hidden role="status"></div>
+<div class="drop" id="drop" hidden>놓으면 새 문서로 엽니다</div>
+<input type="file" id="fileIn" accept=".md,.markdown,.txt,text/plain,text/markdown" hidden>
+<input type="file" id="fontIn" accept=".ttf,.otf,.woff,.woff2" hidden>
+<style id="userFonts"></style>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

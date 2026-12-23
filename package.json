@@ -1,0 +1,26 @@
+{
+  "name": "akashic-recorder",
+  "private": true,
+  "type": "module",
+  "description": "Akashic_Recorder — 리치 텍스트 메모·문서 편집기",
+  "scripts": {
+    "build:vendor": "esbuild build/vendor-entry.js --bundle --format=esm --minify --legal-comments=eof --outfile=vendor.js"
+  },
+  "devDependencies": {
+    "@tiptap/core": "^2.27.3",
+    "@tiptap/extension-color": "^2.27.3",
+    "@tiptap/extension-font-family": "^2.27.3",
+    "@tiptap/extension-highlight": "^2.27.3",
+    "@tiptap/extension-placeholder": "^2.27.3",
+    "@tiptap/extension-text-align": "^2.27.3",
+    "@tiptap/extension-text-style": "^2.27.3",
+    "@tiptap/extension-underline": "^2.27.3",
+    "@tiptap/pm": "^2.27.3",
+    "@tiptap/starter-kit": "^2.27.3",
+    "html-to-image": "^1.11.11",
+    "jspdf": "^2.5.2",
+    "marked": "^15.0.12",
+    "turndown": "^7.2.5",
+    "esbuild": "^0.28.2"
+  }
+}
